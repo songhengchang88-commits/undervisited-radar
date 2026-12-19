@@ -1,0 +1,74 @@
+# TriageLens — Forge deploy via Bitbucket Pipelines (Codegeist 2026)
+#
+# Required repository variables (Repository settings > Pipelines >
+# Repository variables). The token is pasted in by the browser operator
+# directly as a Secured variable; it never goes through chat or logs.
+#   FORGE_EMAIL      Atlassian account email (app owner)
+#   FORGE_API_TOKEN  Atlassian API scoped token  -> tick "Secured"
+#   FORGE_SPACE_ID   Developer Space id, FIRST RUN ONLY (forge register).
+#                    Get it from `forge developer-spaces list`. Not a secret,
+#                    but keep it as a variable so it is not hard-coded.
+#
+# The deploy pipeline is manual-trigger only (custom pipeline), so importing
+# or pushing this repo never deploys by accident.
+
+image: node:22
+
+definitions:
+  steps:
+    - step: &test
+        name: Test
+        caches:
+          - node
+        script:
+          - npm ci
+          - npm test
+    - step: &forge-deploy
+        name: Forge register (first run) + deploy + install production
+        deployment: production
+        caches:
+          - node
+        script:
+          - |
+            if [ -z "$FORGE_EMAIL" ] || [ -z "$FORGE_API_TOKEN" ]; then
+              echo "ERROR: FORGE_EMAIL / FORGE_API_TOKEN repository variables are not set."
+              echo "Set them in Repository settings > Pipelines > Repository variables (token = Secured)."
+              exit 1
+            fi
+          - npm ci
+          - npx forge --version
+          - |
+            # Register ONLY while manifest.yml still carries the all-zero
+            # placeholder app id. Re-running register mints a NEW app id and
+            # disconnects environments/storage, so once a real id is
+            # committed this step is skipped automatically.
+            if grep -q 'app/00000000-0000-0000-0000-000000000000' manifest.yml; then
+              if [ -z "$FORGE_SPACE_ID" ]; then
+                echo "ERROR: manifest app.id is still the placeholder and FORGE_SPACE_ID is not set."
+                echo "Set FORGE_SPACE_ID (see: forge developer-spaces list) and re-run."
+                exit 1
+              fi
+              echo "First run: registering TriageLens in the Developer Space..."
+              npx forge register TriageLens -s "$FORGE_SPACE_ID" -y --non-interactive
+              echo "Registered. Commit this app id back into manifest.yml in the repo"
+              echo "so later runs skip register (app id is not a credential):"
+              grep -E '^\s+id: ari:cloud:ecosystem::app/' manifest.yml
+            else
+              echo "manifest.yml already has a real app id; skipping forge register."
+              grep -E '^\s+id: ari:cloud:ecosystem::app/' manifest.yml
+            fi
+          - npx forge deploy -e production --non-interactive
+          - |
+            # First install on the site; if it is already installed, upgrade.
+            # --confirm-scopes accepts the read:jira-work scope non-interactively.
+            npx forge install --site triagelens.atlassian.net --product jira -e production --confirm-scopes --non-interactive \
+              || npx forge install --upgrade --site triagelens.atlassian.net --product jira -e production --confirm-scopes --non-interactive
+          - echo "Done. Next (browser): Developer console > TriageLens > Distribution > Sharing (Jira only) > copy installation link."
+
+pipelines:
+  default:
+    - step: *test
+  custom:
+    forge-deploy:
+      - step: *test
+      - step: *forge-deploy

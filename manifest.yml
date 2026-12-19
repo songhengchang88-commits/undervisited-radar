@@ -1,0 +1,81 @@
+# TriageLens — Codegeist 2026
+# Category: Apps for Software Teams. Bonus: Best app with Atlassian MCP
+# (rovo:mcp module exposes the action tools below via the Atlassian MCP server).
+# The app body does not depend on Rovo: Jira issue panel + webtrigger run the
+# same deterministic engine, so judges can test it on a site without Rovo.
+modules:
+  rovo:mcp:
+    - key: triagelens-mcp
+      name: TriageLens
+      tools:
+        - triage-issue
+        - scan-deadlines
+        - classify-request
+  action:
+    - key: triage-issue
+      name: Triage a Jira issue
+      description: Score one Jira issue for urgency (0-100) from priority, due date, assignee, status, age and text signals, with reasons and a next action. Use when asked how urgent an issue is or whether it needs escalation.
+      actionVerb: GET
+      function: triage-issue-fn
+      inputs:
+        issueKey:
+          title: Issue key
+          description: The Jira issue key to triage, for example PROJ-123
+          type: string
+    - key: scan-deadlines
+      name: Scan upcoming deadlines
+      description: Find unresolved Jira issues due within the next N days and rank them by urgency score with reasons. Use for deadline reviews, standup prep, or finding work at risk of slipping.
+      actionVerb: GET
+      function: scan-deadlines-fn
+      inputs:
+        days:
+          title: Days ahead
+          description: How many days ahead to scan for due dates (1-30, default 7)
+          type: integer
+        projectKey:
+          title: Project key
+          description: Optional Jira project key to limit the scan, for example PROJ
+          type: string
+    - key: classify-request
+      name: Classify a work request
+      description: Classify free-text work request urgency from deterministic signals (outage, blocked, customer impact, regression, deadline) without creating anything. Use to decide priority before filing an issue.
+      actionVerb: GET
+      function: classify-request-fn
+      inputs:
+        text:
+          title: Request text
+          description: The free-text description of the work request to classify
+          type: string
+  jira:issuePanel:
+    - key: triagelens-panel
+      resource: panel-resource
+      render: native
+      resolver:
+        function: panel-resolver-fn
+      title: TriageLens urgency
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  webtrigger:
+    - key: triagelens-webtrigger
+      function: webtrigger-fn
+  function:
+    - key: triage-issue-fn
+      handler: index.triageIssue
+    - key: scan-deadlines-fn
+      handler: index.scanDeadlines
+    - key: classify-request-fn
+      handler: index.classifyRequest
+    - key: panel-resolver-fn
+      handler: index.panelHandler
+    - key: webtrigger-fn
+      handler: index.webtrigger
+resources:
+  - key: panel-resource
+    path: src/panel.jsx
+permissions:
+  scopes:
+    - read:jira-work
+app:
+  # Replaced by `forge register` under the developer account before deploy.
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
