@@ -76,6 +76,6 @@ permissions:
     - read:jira-work
 app:
   # Replaced by `forge register` under the developer account before deploy.
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/19c5efd3-5f1a-4bca-8538-026ecdc0c3cc
   runtime:
     name: nodejs22.x
