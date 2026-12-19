@@ -1,0 +1,87 @@
+# TriageLens — Forge deploy via GitHub Actions (Codegeist 2026)
+#
+# Replaces the Bitbucket Pipelines route (Bitbucket forces 2FA on the
+# account owner). Manual trigger only: pushing this repo never deploys.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions).
+# The token is pasted in by the browser operator directly as a secret; it
+# never goes through chat, files, or logs (GitHub also masks secret values
+# in workflow logs, and no step below echoes them).
+#   FORGE_EMAIL      Atlassian account email (app owner)
+#   FORGE_API_TOKEN  Atlassian API scoped token
+#   FORGE_SPACE_ID   Developer Space id, FIRST RUN ONLY (forge register).
+#                    Get it from `forge developer-spaces list`.
+
+name: forge-deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  forge-deploy:
+    name: Forge register (first run) + deploy + install production
+    runs-on: ubuntu-latest
+    env:
+      FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+      FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+      FORGE_SPACE_ID: ${{ secrets.FORGE_SPACE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Guard required secrets (values never printed)
+        run: |
+          if [ -z "$FORGE_EMAIL" ] || [ -z "$FORGE_API_TOKEN" ]; then
+            echo "ERROR: FORGE_EMAIL / FORGE_API_TOKEN repository secrets are not set."
+            echo "Set them in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Install deps and test
+        run: |
+          npm ci
+          npm test
+
+      - name: Forge CLI version
+        run: npx forge --version
+
+      - name: Register (only while manifest app.id is the all-zero placeholder)
+        run: |
+          # Re-running register mints a NEW app id and disconnects
+          # environments/storage, so once a real id is committed this
+          # step is skipped automatically.
+          if grep -q 'app/00000000-0000-0000-0000-000000000000' manifest.yml; then
+            if [ -z "$FORGE_SPACE_ID" ]; then
+              echo "ERROR: manifest app.id is still the placeholder and FORGE_SPACE_ID secret is not set."
+              echo "Set FORGE_SPACE_ID (see: forge developer-spaces list) and re-run."
+              exit 1
+            fi
+            echo "First run: registering TriageLens in the Developer Space..."
+            npx forge register TriageLens -s "$FORGE_SPACE_ID" -y --non-interactive
+            echo "Registered. Commit this app id back into manifest.yml in the repo"
+            echo "so later runs skip register (app id is not a credential):"
+            grep -E '^[[:space:]]+id: ari:cloud:ecosystem::app/' manifest.yml
+          else
+            echo "manifest.yml already has a real app id; skipping forge register."
+            grep -E '^[[:space:]]+id: ari:cloud:ecosystem::app/' manifest.yml
+          fi
+
+      - name: Deploy production
+        run: npx forge deploy -e production --non-interactive
+
+      - name: Install on site (fallback upgrade if already installed)
+        run: |
+          # --confirm-scopes accepts the read:jira-work scope non-interactively.
+          npx forge install --site triagelens.atlassian.net --product jira -e production --non-interactive --confirm-scopes \
+            || npx forge install --upgrade --site triagelens.atlassian.net --product jira -e production --non-interactive --confirm-scopes
+
+      - name: Next step
+        run: |
+          echo "Done. Next (browser): Developer console > TriageLens > Distribution > Sharing (Jira only) > copy installation link."
