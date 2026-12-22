@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+const Resolver = ResolverModule.default ?? ResolverModule;
 import { scoreIssue, rankIssues, formatReport, classifyText } from './triage.js';
 
 const FIELDS = ['summary', 'description', 'priority', 'status', 'assignee', 'duedate', 'created', 'labels'];
